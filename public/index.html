@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>PI/COGMIND CONSOLE</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* ============ COGMIND CRT TERMINAL ============ */
+:root {
+  --green: #4af04a;
+  --green-dim: #2a8f2a;
+  --green-dark: #123412;
+  --cyan: #59f1e3;
+  --amber: #ffb347;
+  --red: #ff5555;
+  --bg: #030504;
+  --panel-bg: rgba(10, 20, 12, 0.55);
+  --border: rgba(74, 240, 74, 0.35);
+  --border-bright: rgba(74, 240, 74, 0.8);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; border-radius: 0 !important; }
+html, body { height: 100%; }
+
+body {
+  background: var(--bg);
+  color: var(--green);
+  font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+  font-size: 13px;
+  overflow: hidden;
+  text-shadow: 0 0 4px rgba(74, 240, 74, 0.45);
+}
+
+/* --- CRT layers --- */
+.crt-flicker {
+  position: fixed; inset: 0; pointer-events: none; z-index: 50;
+  animation: flicker 4s infinite;
+}
+@keyframes flicker {
+  0%, 100% { opacity: 1; }
+  97% { opacity: 1; }
+  97.5% { opacity: 0.86; }
+  98% { opacity: 1; }
+  98.5% { opacity: 0.92; }
+}
+.scanlines {
+  position: fixed; inset: 0; pointer-events: none; z-index: 51;
+  background: repeating-linear-gradient(0deg,
+    rgba(0,0,0,0.28) 0px, rgba(0,0,0,0.28) 1px,
+    transparent 1px, transparent 3px);
+}
+.crt-sweep {
+  position: fixed; left: 0; right: 0; height: 18vh; z-index: 52; pointer-events: none;
+  background: linear-gradient(180deg, transparent,
+    rgba(89, 241, 227, 0.05) 40%, rgba(74, 240, 74, 0.08) 50%,
+    rgba(89, 241, 227, 0.05) 60%, transparent);
+  animation: sweep 7s linear infinite;
+}
+@keyframes sweep {
+  0% { top: -20vh; }
+  100% { top: 105vh; }
+}
+.vignette {
+  position: fixed; inset: 0; pointer-events: none; z-index: 53;
+  background: radial-gradient(ellipse at center,
+    transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+/* --- boot sequence --- */
+#boot {
+  position: fixed; inset: 0; z-index: 100; background: var(--bg);
+  padding: 40px; font-size: 14px; line-height: 1.9; white-space: pre-wrap;
+}
+#boot .ok { color: var(--cyan); }
+#boot .amber { color: var(--amber); }
+#boot .caret { display: inline-block; width: 9px; height: 15px; background: var(--green); animation: blink 0.9s steps(1) infinite; vertical-align: text-bottom; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* --- layout --- */
+#app {
+  display: none;
+  height: 100vh;
+  grid-template-rows: 34px 1fr 120px;
+  grid-template-columns: 240px 1fr;
+  gap: 4px; padding: 4px;
+}
+#app.on { display: grid; }
+
+.panel {
+  border: 1px solid var(--border);
+  background: var(--panel-bg);
+  position: relative;
+  overflow: hidden;
+}
+.panel-title {
+  position: absolute; top: -1px; left: 8px;
+  background: var(--bg); padding: 0 6px;
+  color: var(--cyan); font-size: 11px; letter-spacing: 1px;
+  text-shadow: 0 0 5px rgba(89, 241, 227, 0.6);
+}
+.panel-title::before { content: "▚ "; color: var(--green-dim); text-shadow: none; }
+
+/* header */
+#statusbar {
+  grid-column: 1 / 3;
+  display: flex; align-items: center; gap: 0;
+  border: 1px solid var(--border);
+  background: var(--panel-bg);
+  padding: 0 10px; font-size: 12px; letter-spacing: 0.5px;
+}
+#statusbar .seg { padding: 0 12px; border-right: 1px solid var(--border); white-space: nowrap; }
+#statusbar .seg:last-child { border-right: none; }
+#statusbar .lbl { color: var(--green-dim); }
+#statusbar .val { color: var(--cyan); }
+#statusbar .amber { color: var(--amber); }
+#statusbar .red { color: var(--red); }
+.blink-dot { display:inline-block; animation: blink 1s steps(1) infinite; }
+
+/* sidebar */
+#sidebar {
+  display: flex; flex-direction: column; gap: 4px; min-height: 0;
+}
+#sessions-panel, #models-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#sessions-panel { flex: 1.2; }
+.scroll { overflow-y: auto; padding: 22px 4px 4px; flex: 1; }
+.scroll::-webkit-scrollbar { width: 6px; }
+.scroll::-webkit-scrollbar-thumb { background: var(--green-dark); }
+.scroll::-webkit-scrollbar-track { background: transparent; }
+
+.item {
+  padding: 4px 8px; cursor: pointer; color: var(--green-dim);
+  border-left: 3px solid transparent; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.item:hover { color: var(--green); background: rgba(74, 240, 74, 0.06); border-left-color: var(--green-dim); }
+.item.active { color: var(--cyan); border-left-color: var(--cyan); background: rgba(89, 241, 227, 0.07); }
+.item .sub { color: var(--green-dark); font-size: 11px; display: block; text-shadow: none; }
+.think-btn {
+  display: inline-block; padding: 3px 8px; margin: 2px; cursor: pointer;
+  border: 1px solid var(--border); color: var(--green-dim); font-size: 11px;
+}
+.think-btn:hover { color: var(--green); }
+.think-btn.active { color: var(--amber); border-color: var(--amber); text-shadow: 0 0 4px rgba(255,179,71,.6); }
+
+/* chat */
+#chat-wrap { min-height: 0; display: flex; }
+#chat { flex: 1; overflow-y: auto; padding: 24px 14px 10px; }
+#chat::-webkit-scrollbar { width: 6px; }
+#chat::-webkit-scrollbar-thumb { background: var(--green-dark); }
+.msg { margin-bottom: 12px; line-height: 1.55; word-wrap: break-word; }
+.msg .tag { color: var(--cyan); font-size: 11px; letter-spacing: 1px; }
+.msg.user { color: #cfff5f; }
+.msg.user .tag { color: var(--amber); }
+.msg.user .tag::before { content: "≫ "; }
+.msg.assistant .tag::before { content: "◤ "; }
+.msg .text { white-space: pre-wrap; }
+.msg.tool { color: var(--green-dim); font-size: 12px; }
+.msg.tool .tag::before { content: "⚙ "; }
+.msg.tool.err { color: var(--red); }
+.msg.tool .tag { color: var(--green-dim); }
+.msg.thinking { color: var(--green-dark); font-style: italic; font-size: 12px; }
+.cursor-block {
+  display: inline-block; width: 8px; height: 14px; background: var(--green);
+  animation: blink 0.8s steps(1) infinite; vertical-align: text-bottom;
+}
+
+/* input */
+#input-panel { grid-column: 1 / 3; display: flex; flex-direction: column; }
+#input-row { display: flex; padding: 26px 10px 8px; gap: 8px; flex: 1; min-height: 0; }
+#prompt-char { color: var(--amber); padding-top: 6px; }
+#input {
+  flex: 1; background: transparent; border: none; outline: none; resize: none;
+  color: var(--green); font: inherit; caret-color: var(--amber);
+  text-shadow: 0 0 4px rgba(74, 240, 74, 0.45); height: 100%;
+}
+#buttons { display: flex; gap: 6px; padding: 0 10px 8px; }
+button {
+  background: transparent; border: 1px solid var(--border); color: var(--green-dim);
+  font: inherit; font-size: 11px; padding: 4px 14px; cursor: pointer; letter-spacing: 1px;
+}
+button:hover { color: var(--green); border-color: var(--border-bright); background: rgba(74,240,74,.07); }
+button.danger { border-color: rgba(255,85,85,.4); color: rgba(255,85,85,.7); }
+button.danger:hover { color: var(--red); border-color: var(--red); }
+#hint { margin-left: auto; color: var(--green-dark); font-size: 11px; align-self: center; text-shadow: none; }
+
+/* log ticker */
+#ticker {
+  position: fixed; bottom: 2px; left: 4px; z-index: 54;
+  color: var(--green-dark); font-size: 10px; text-shadow: none;
+}
+</style>
+</head>
+<body>
+
+<!-- boot -->
+<div id="boot"><span id="boot-text"></span><span class="caret"></span></div>
+
+<!-- app -->
+<div id="app">
+  <div id="statusbar">
+    <span class="seg"><span class="lbl">SESSION </span><span class="val" id="st-session">—</span></span>
+    <span class="seg"><span class="lbl">MODEL </span><span class="val" id="st-model">—</span></span>
+    <span class="seg"><span class="lbl">THINK </span><span class="val" id="st-think">—</span></span>
+    <span class="seg"><span class="lbl">TOKENS </span><span class="val" id="st-tokens">0</span></span>
+    <span class="seg"><span class="lbl">STATUS </span><span id="st-status">● IDLE</span></span>
+    <span class="seg" style="margin-left:auto"><span class="lbl">PI/COGMIND v1.0</span></span>
+  </div>
+
+  <div id="sidebar">
+    <div class="panel" id="sessions-panel">
+      <div class="panel-title">SESSION INDEX</div>
+      <div class="scroll" id="sessions"></div>
+    </div>
+    <div class="panel" id="models-panel">
+      <div class="panel-title">AGENT CORE</div>
+      <div class="scroll">
+        <div id="models"></div>
+        <div style="padding:6px 8px 2px; color:var(--green-dark); font-size:11px; text-shadow:none">— THINKING —</div>
+        <div id="thinking" style="padding:0 4px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="chat-wrap">
+    <div class="panel-title">COMMS LOG</div>
+    <div id="chat"></div>
+  </div>
+
+  <div class="panel" id="input-panel">
+    <div class="panel-title">INPUT BUFFER</div>
+    <div id="input-row">
+      <span id="prompt-char">&gt;</span>
+      <textarea id="input" rows="3" placeholder="type directive... (Enter — transmit, Shift+Enter — newline)"></textarea>
+    </div>
+    <div id="buttons">
+      <button id="btn-send">TRANSMIT</button>
+      <button id="btn-abort" class="danger">ABORT</button>
+      <span id="hint">COGMIND-STYLE CRT // PHOSPHOR GREEN MODE</span>
+    </div>
+  </div>
+</div>
+
+<div class="crt-flicker"></div>
+<div class="scanlines"></div>
+<div class="crt-sweep"></div>
+<div class="vignette"></div>
+<div id="ticker"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const chat = $("chat"), input = $("input");
+let state = null;
+let busy = false;
+let lastUsage = null;
+
+/* ---------- boot sequence ---------- */
+const bootLines = [
+  ["COGMIND BIOS v2.61 // PHOSPHOR DISPLAY DRIVER LOADED", ""],
+  ["MEMORY CHECK ......................... 640K OK", "ok"],
+  ["UPLINK HANDSHAKE ..................... OK", "ok"],
+  ["AGENT KERNEL INTEGRITY ............... VERIFIED", "ok"],
+  ["LOADING SESSION INDEX ............... ", "amber"],
+  ["// WELCOME, OPERATOR //", "amber"],
+];
+(function boot() {
+  const el = $("boot-text");
+  let li = 0, ci = 0;
+  function tick() {
+    if (li >= bootLines.length) {
+      setTimeout(() => { $("boot").style.display = "none"; $("app").classList.add("on"); init(); }, 350);
+      return;
+    }
+    const [line, cls] = bootLines[li];
+    if (ci === 0) {
+      el.innerHTML += `\n<span class="${cls}">`;
+    }
+    el.innerHTML = el.innerHTML.replace(/<\/span>$/, "") + line[ci] + "</span>";
+    ci++;
+    if (ci >= line.length) { li++; ci = 0; }
+    setTimeout(tick, 12 + Math.random() * 25);
+  }
+  const skip = () => { document.removeEventListener("keydown", skip); $("boot").style.display = "none"; $("app").classList.add("on"); init(); };
+  document.addEventListener("keydown", skip, { once: true });
+  setTimeout(tick, 200);
+})();
+
+/* ---------- helpers ---------- */
+function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function scrollBottom() { chat.scrollTop = chat.scrollHeight; }
+function ticker(text) { $("ticker").textContent = "[SYS] " + text; }
+
+function addMsg(cls, tagText, textHtml) {
+  const div = document.createElement("div");
+  div.className = "msg " + cls;
+  div.innerHTML = `<span class="tag">${esc(tagText)}</span><span class="text">${textHtml}</span>`;
+  chat.appendChild(div);
+  scrollBottom();
+  return div.querySelector(".text");
+}
+
+function fmtTokens(u) {
+  if (!u) return "0";
+  const i = u.input?.tokens ?? 0, o = u.output?.tokens ?? 0;
+  return `${i + o}`;
+}
+
+/* ---------- state & render ---------- */
+async function refreshState() {
+  const r = await fetch("/api/state");
+  state = await r.json();
+  renderState();
+}
+
+function renderState() {
+  $("st-session").textContent = state.sessionFile ? state.sessionFile.split("/").pop().replace(".jsonl", "").slice(0, 22) : "ephemeral";
+  $("st-model").textContent = state.model ? state.model.id : "—";
+  $("st-think").textContent = String(state.thinkingLevel ?? "off").toUpperCase();
+
+  // sessions
+  const sDiv = $("sessions");
+  sDiv.innerHTML = "";
+  for (const s of state.sessions) {
+    const d = document.createElement("div");
+    d.className = "item" + (s.path === state.sessionFile ? " active" : "");
+    const nm = s.name || s.firstMessage || "(empty)";
+    d.innerHTML = `${esc(nm)}<span class="sub">${s.messageCount} msgs · ${new Date(s.modified).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>`;
+    d.onclick = () => openSession(s.path);
+    sDiv.appendChild(d);
+  }
+
+  // models
+  const mDiv = $("models");
+  mDiv.innerHTML = "";
+  for (const m of state.models) {
+    const d = document.createElement("div");
+    d.className = "item" + (state.model && m.provider === state.model.provider && m.id === state.model.id ? " active" : "");
+    d.textContent = m.id;
+    d.title = m.provider;
+    d.onclick = () => setModel(m);
+    mDiv.appendChild(d);
+  }
+
+  // thinking
+  const tDiv = $("thinking");
+  tDiv.innerHTML = "";
+  for (const lv of ["off", "minimal", "low", "medium", "high", "xhigh"]) {
+    const b = document.createElement("span");
+    b.className = "think-btn" + (state.thinkingLevel === lv ? " active" : "");
+    b.textContent = lv.toUpperCase();
+    b.onclick = () => setThinking(lv);
+    tDiv.appendChild(b);
+  }
+}
+
+function renderMessages() {
+  chat.innerHTML = "";
+  for (const m of state.messages) {
+    if (m.role === "user") {
+      addMsg("user", "OPERATOR", esc(m.text));
+    } else if (m.role === "assistant") {
+      for (const p of m.parts) {
+        if (p.kind === "text") addMsg("assistant", "AGENT", esc(p.text));
+        else addMsg("tool", p.name ?? "tool", "…");
+      }
+    } else if (m.role === "toolResult") {
+      addMsg("tool" + (m.isError ? " err" : ""), m.name, esc(m.text || "done"));
+    }
+  }
+  scrollBottom();
+}
+
+/* ---------- actions ---------- */
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  const j = await r.json();
+  if (!j.ok) ticker("ERROR: " + (j.error ?? "unknown"));
+  return j;
+}
+
+function send() {
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  addMsg("user", "OPERATOR", esc(text));
+  api("/api/prompt", { text });
+}
+async function abort() { await api("/api/abort"); }
+async function openSession(path) {
+  if (busy) { ticker("AGENT BUSY — ABORT FIRST"); return; }
+  await api("/api/session", { action: "open", file: path });
+  await refreshState();
+  renderMessages();
+}
+async function newSession() {
+  if (busy) { ticker("AGENT BUSY — ABORT FIRST"); return; }
+  await api("/api/session", { action: "new" });
+  await refreshState();
+  chat.innerHTML = "";
+  addMsg("assistant", "SYSTEM", "NEW SESSION ALLOCATED. AWAITING DIRECTIVE.");
+}
+async function setModel(m) { await api("/api/model", m); refreshState(); }
+async function setThinking(lv) { await api("/api/thinking", { level: lv }); refreshState(); }
+
+/* ---------- SSE ---------- */
+let curAssistantText = null;
+let curThinkingEl = null;
+
+function onSse(e) {
+  const d = JSON.parse(e.data);
+  switch (d.type) {
+    case "delta": {
+      if (!curAssistantText) {
+        curAssistantText = addMsg("assistant", "AGENT", "");
+      }
+      curAssistantText.textContent += d.delta;
+      scrollBottom();
+      break;
+    }
+    case "thinking_delta": {
+      if (!curThinkingEl) curThinkingEl = addMsg("thinking", "COGITATE", "");
+      curThinkingEl.textContent += d.delta;
+      scrollBottom();
+      break;
+    }
+    case "tool": {
+      curAssistantText = null; curThinkingEl = null;
+      addMsg("tool", d.name, d.phase === "start" ? "executing..." : (d.isError ? "FAILED" : "complete"));
+      break;
+    }
+    case "user_echo":
+      curAssistantText = null; curThinkingEl = null;
+      break;
+    case "usage":
+      lastUsage = d.usage;
+      $("st-tokens").textContent = fmtTokens(d.usage);
+      break;
+    case "status": {
+      busy = d.status === "busy";
+      $("st-status").innerHTML = busy
+        ? '<span class="amber">● RUNNING<span class="blink-dot">▊</span></span>'
+        : '<span style="color:var(--cyan)">● IDLE</span>';
+      if (!busy) { curAssistantText = null; curThinkingEl = null; }
+      break;
+    }
+    case "notice":
+      ticker(d.text);
+      break;
+    case "error":
+      addMsg("tool err", "FAULT", esc(d.text));
+      break;
+    case "agent_done":
+      refreshState();
+      break;
+  }
+}
+
+/* ---------- init ---------- */
+async function init() {
+  const es = new EventSource("/events");
+  es.onmessage = onSse;
+  $("btn-send").onclick = send;
+  $("btn-abort").onclick = abort;
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  await refreshState();
+  renderMessages();
+  if (!state.messages.length) {
+    addMsg("assistant", "SYSTEM", "AGENT KERNEL ONLINE. SESSION BUFFER EMPTY.\nAWAITING DIRECTIVE, OPERATOR.");
+  }
+  ticker("UPLINK ESTABLISHED");
+}
+</script>
+</body>
+</html>
